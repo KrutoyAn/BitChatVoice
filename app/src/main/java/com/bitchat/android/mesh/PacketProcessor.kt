@@ -137,6 +137,7 @@ class PacketProcessor(private val myPeerID: String) {
             MessageType.MESSAGE -> handleMessage(routed)
             MessageType.LEAVE -> handleLeave(routed)
             MessageType.FRAGMENT -> handleFragment(routed)
+            MessageType.VOICE -> handleVoice(routed)
             else -> {
                 // Handle private packet types (address check required)
                 if (packetRelayManager.isPacketAddressedToMe(packet)) {
@@ -162,7 +163,17 @@ class PacketProcessor(private val myPeerID: String) {
             packetRelayManager.handlePacketRelay(routed)
         }
     }
-    
+
+    private suspend fun handleVoice(routed: RoutedPacket) {
+        val peerID = routed.peerID ?: "unknown"
+        val packet = routed.packet
+
+        Log.d("VoiceRadio", "Processing voice packet from ${formatPeerForLog(peerID)}: ${packet.payload.size} bytes")
+
+        (delegate as? com.bitchat.android.ui.ChatViewModel)?.didReceiveVoicePacket(packet)
+
+        Log.d("VoiceRadio", "Voice packet processed from ${formatPeerForLog(peerID)}")
+    }
     /**
      * Handle Noise handshake message - SIMPLIFIED iOS-compatible version
      */

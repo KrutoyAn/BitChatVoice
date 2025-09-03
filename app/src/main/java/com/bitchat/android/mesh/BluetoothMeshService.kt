@@ -4,16 +4,14 @@ import android.content.Context
 import android.util.Log
 import com.bitchat.android.crypto.EncryptionService
 import com.bitchat.android.model.BitchatMessage
-import com.bitchat.android.protocol.MessagePadding
 import com.bitchat.android.model.RoutedPacket
 import com.bitchat.android.model.IdentityAnnouncement
 import com.bitchat.android.protocol.BitchatPacket
 import com.bitchat.android.protocol.MessageType
 import com.bitchat.android.protocol.SpecialRecipients
+import com.bitchat.android.ui.ChatViewModel
 import com.bitchat.android.util.toHexString
 import kotlinx.coroutines.*
-import java.util.*
-import kotlin.math.sign
 import kotlin.random.Random
 
 /**
@@ -364,9 +362,14 @@ class BluetoothMeshService(private val context: Context) {
         // BluetoothConnectionManager delegates
         connectionManager.delegate = object : BluetoothConnectionManagerDelegate {
             override fun onPacketReceived(packet: BitchatPacket, peerID: String, device: android.bluetooth.BluetoothDevice?) {
+                if (packet.type == MessageType.VOICE.value) {
+                    Log.d("VoiceRadio", "RX: пришёл VOICE пакет от $peerID, payload=${packet.payload.size}")
+                    (delegate as? ChatViewModel)?.didReceiveVoicePacket(packet)
+                    return
+                }
                 packetProcessor.processPacket(RoutedPacket(packet, peerID, device?.address))
             }
-            
+
             override fun onDeviceConnected(device: android.bluetooth.BluetoothDevice) {
                 // Send initial announcements after services are ready
                 serviceScope.launch {
@@ -383,7 +386,19 @@ class BluetoothMeshService(private val context: Context) {
             }
         }
     }
-    
+
+    fun sendVoicePacket(packet: BitchatPacket) {
+        serviceScope.launch {
+            try {
+                connectionManager.broadcastPacket(RoutedPacket(packet))
+                Log.d("VoiceRadio", "Отправлен голосовой пакет: тип=${packet.type}")
+            } catch (e: Exception) {
+                Log.e("VoiceRadio", "Ошибка отправки голосового пакета: ${e.message}")
+            }
+        }
+    }
+
+
     /**
      * Start the mesh service
      */
@@ -443,7 +458,8 @@ class BluetoothMeshService(private val context: Context) {
      */
     fun sendMessage(content: String, mentions: List<String> = emptyList(), channel: String? = null) {
         if (content.isEmpty()) return
-        
+
+        //Возможно тут подправить надо
         serviceScope.launch {
             val packet = BitchatPacket(
                 version = 1u,

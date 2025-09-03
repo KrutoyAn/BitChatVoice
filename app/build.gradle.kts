@@ -100,4 +100,11 @@ dependencies {
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.bundles.compose.testing)
     debugImplementation(libs.androidx.compose.ui.tooling)
+
+    //Opus
+    implementation("io.github.jaredmdobson:concentus:1.0.1")
+        // implementation(libs.opus.android)
+    implementation("io.element.android:opusencoder:1.2.0")
+//    implementation("com.github.User:Repo:Tag")
+//    implementation("top.oply.opuslib:opuslib:1.0.2")
 }

@@ -1,15 +1,18 @@
 package com.bitchat.android.ui
 
 import android.app.Application
-import android.content.Context
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.viewModelScope
+import com.bitchat.android.audio.VoicePlayer
+import com.bitchat.android.audio.VoiceRecorder
 import com.bitchat.android.mesh.BluetoothMeshDelegate
 import com.bitchat.android.mesh.BluetoothMeshService
 import com.bitchat.android.model.BitchatMessage
 import com.bitchat.android.protocol.BitchatPacket
+import com.bitchat.android.protocol.MessageType
+import com.bitchat.android.protocol.VoiceFrame
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import java.util.*
@@ -93,7 +96,65 @@ class ChatViewModel(
         // Note: Mesh service delegate is now set by MainActivity
         loadAndInitialize()
     }
-    
+
+    private var voiceRecorder: VoiceRecorder? = null
+    private val voicePlayer by lazy { VoicePlayer() }
+    private var voiceSeq = 0
+    private var voiceRecipientId: ByteArray? = null
+
+    private fun hexStringToByteArray8(hexString: String): ByteArray {
+        val result = ByteArray(8) { 0 }
+        var temp = hexString
+        var i = 0
+        while (temp.length >= 2 && i < 8) {
+            val b = temp.substring(0, 2).toIntOrNull(16)?.toByte()
+            if (b != null) result[i] = b
+            temp = temp.substring(2)
+            i++
+        }
+        return result
+    }
+
+    fun startVoiceTx(recipientPeerIdHex: String?) {
+        voiceRecipientId = recipientPeerIdHex?.let { hexStringToByteArray8(it) }
+
+        if (voiceRecorder == null) {
+            voiceRecorder = VoiceRecorder { muLawChunk ->
+                val frame = VoiceFrame(seq = voiceSeq++, data = muLawChunk)
+                val packet = BitchatPacket(
+                    version = 1u,
+                    type = MessageType.VOICE.value,
+                    senderID = hexStringToByteArray8(meshService.myPeerID),
+                    recipientID = recipientPeerIdHex?.let { hexStringToByteArray8(it) },
+                    timestamp = System.currentTimeMillis().toULong(),
+                    payload = frame.toBytes(),
+                    signature = null,
+                    ttl = 127u
+                )
+                meshService.sendVoicePacket(packet)
+            }
+        }
+
+        voiceSeq = 0
+        voiceRecorder?.start(viewModelScope)
+        startVoiceRx() // чтобы  вторая сторона могла слушать
+    }
+
+
+    fun stopVoiceTx() {
+        voiceRecorder?.stop()
+        voiceRecorder = null
+        stopVoiceRx()
+    }
+
+    fun startVoiceRx() { voicePlayer.start(viewModelScope) }
+    fun stopVoiceRx() { voicePlayer.stop() }
+
+    fun didReceiveVoicePacket(packet: BitchatPacket) {
+        val frame = VoiceFrame.fromBytes(packet.payload)
+        voicePlayer.enqueue(frame.seq, frame.data)
+    }
+
     private fun loadAndInitialize() {
         // Load nickname
         val nickname = dataManager.loadNickname()
@@ -266,7 +327,7 @@ class ChatViewModel(
             }
         }
     }
-    
+
     // MARK: - Utility Functions
     
     fun getPeerIDForNickname(nickname: String): String? {
@@ -368,11 +429,37 @@ class ChatViewModel(
     }
     
     // MARK: - BluetoothMeshDelegate Implementation (delegated)
-    
+
     override fun didReceiveMessage(message: BitchatMessage) {
         meshDelegateHandler.didReceiveMessage(message)
     }
-    
+
+    /**
+     * Handle voice packet - direct playback without chat storage
+     */
+
+    fun sendVoiceMessage(voiceData: ByteArray) {
+        try {
+            val encodedData = android.util.Base64.encodeToString(voiceData, android.util.Base64.DEFAULT)
+            val voiceContent = "VOICE:$encodedData"
+            val message = BitchatMessage(
+                sender = state.getNicknameValue() ?: meshService.myPeerID,
+                content = voiceContent,
+                timestamp = Date(),
+                isRelay = false,
+                senderPeerID = meshService.myPeerID
+            )
+
+            messageManager.addMessage(message)
+            meshService.sendMessage(voiceContent)
+
+            Log.d("Voice", "Отправлено голосовое сообщение")
+
+        } catch (e: Exception) {
+            Log.e("Voice", "Ошибка отправки голоса: ${e.message}")
+        }
+    }
+
     override fun didUpdatePeerList(peers: List<String>) {
         meshDelegateHandler.didUpdatePeerList(peers)
     }
@@ -400,7 +487,7 @@ class ChatViewModel(
     override fun isFavorite(peerID: String): Boolean {
         return meshDelegateHandler.isFavorite(peerID)
     }
-    
+
     // registerPeerPublicKey REMOVED - fingerprints now handled centrally in PeerManager
     
     // MARK: - Emergency Clear

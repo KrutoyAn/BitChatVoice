@@ -9,11 +9,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.zIndex
+import com.bitchat.android.MainActivity
 
 /**
  * Main ChatScreen - REFACTORED to use component-based architecture
@@ -49,6 +51,23 @@ fun ChatScreen(viewModel: ChatViewModel) {
     var showPasswordPrompt by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
     var passwordInput by remember { mutableStateOf("") }
+    var isRecording by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val mainActivity = context as MainActivity
+
+    val onStartRecording = {
+        mainActivity.startRecording()
+        isRecording = true
+        viewModel.stopVoiceRx()        // перестаём слушать
+        viewModel.startVoiceTx(null)   // начинаем передавать (можно указать peerId, если приватно)
+    }
+
+    val onStopRecording = {
+        mainActivity.stopRecording()
+        isRecording = false
+        viewModel.stopVoiceTx()
+        viewModel.startVoiceRx()   // ← вот здесь запускать
+    }
 
     // Show password dialog when needed
     LaunchedEffect(showPasswordPrompt) {
@@ -121,7 +140,9 @@ fun ChatScreen(viewModel: ChatViewModel) {
                 selectedPrivatePeer = selectedPrivatePeer,
                 currentChannel = currentChannel,
                 nickname = nickname,
-                colorScheme = colorScheme
+                colorScheme = colorScheme,
+                onStartRecording = onStartRecording,
+                onStopRecording = onStopRecording
             )
         }
 
@@ -215,7 +236,9 @@ private fun ChatInputSection(
     selectedPrivatePeer: String?,
     currentChannel: String?,
     nickname: String,
-    colorScheme: ColorScheme
+    colorScheme: ColorScheme,
+    onStartRecording: () -> Unit,
+    onStopRecording: () -> Unit
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -252,6 +275,8 @@ private fun ChatInputSection(
                 onSend = onSend,
                 selectedPrivatePeer = selectedPrivatePeer,
                 currentChannel = currentChannel,
+                onStartRecording = onStartRecording,
+                onStopRecording = onStopRecording,
                 nickname = nickname,
                 modifier = Modifier.fillMaxWidth()
             )

@@ -1,0 +1,60 @@
+Что делает добавленный код
+
+1. VoiceRecorder
+    Каждые 20 мс берёт кусок PCM.
+    Кодирует в μ-law.
+    Отправляет в ChatViewModel callback.
+
+2. ChatViewModel → meshService.sendVoicePacket()
+   Оборачивает кусок в VoiceFrame.
+   Отправляет через BLE Mesh.
+
+   По идее это и есть узкое место т.е как именно работает meshService. Скорее всего тут нужно искать решение
+
+3. VoicePlayer
+  Складывает куски в ConcurrentSkipListMap по seq.
+  забирает кадры, ждёт пакеты которые не долетели максимум 4 мс.
+  Пишет в AudioTrack.
+
+  Вся магия крутится в meshService.sendVoicePacket(packet).
+  В связке классов (ChatViewModel → VoiceRecorder → VoiceFrame → meshService) именно вот эта часть:
+
+  val packet = BitchatPacket(
+      version = 1u,
+      type = MessageType.VOICE.value,
+      senderID = hexStringToByteArray8(meshService.myPeerID),
+      recipientID = recipientPeerIdHex?.let { hexStringToByteArray8(it) },
+      timestamp = System.currentTimeMillis().toULong(),
+      payload = frame.toBytes(),
+      signature = null,
+      ttl = 127u
+  )
+  meshService.sendVoicePacket(packet)
+
+BitchatPacket - это протокол верхнего уровня:
+содержит служебные поля (version, type, senderID, recipientID, timestamp, ttl),
+в payload лежит VoiceFrame
+
+VoiceFrame - определяет структуру аудиокадра.
+
+
+  Здесь код отдаёт готовый кусок речи в meshService.
+
+  На приёмной стороне это отражается в didReceiveVoicePacket(packet):
+
+  fun didReceiveVoicePacket(packet: BitchatPacket) {
+      val frame = VoiceFrame.fromBytes(packet.payload)
+      voicePlayer.enqueue(frame.seq, frame.data)
+  }
+
+  VoicePlayer ждёт frame.seq по порядку
+    seq — это номер аудиофрейма (кадра речи) ключ проще говоря
+
+
+Путь:
+Микрофон -> VoiceRecorder -> VoiceFrame → BitchatPacket → RoutedPacket → BLE Mesh → VoicePlayer → Динамик
+
+!!!!! Скорее всего задержка появляется внутри connectionManager.broadcastPacket и реализации BLE Mesh. !!!!!!!!
+      Это ограничение протокола BLE Mesh.
+
+

@@ -1,5 +1,8 @@
 package com.bitchat.android.ui
 
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -157,18 +160,74 @@ fun MessageInput(
     onSend: () -> Unit,
     selectedPrivatePeer: String?,
     currentChannel: String?,
+    onStartRecording: () -> Unit,
+    onStopRecording: () -> Unit,
     nickname: String,
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val isFocused = remember { mutableStateOf(false) }
     val hasText = value.text.isNotBlank() // Check if there's text for send button state
-    
+
+    var isRecording by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
     Row(
         modifier = modifier.padding(horizontal = 12.dp, vertical = 8.dp), // Reduced padding
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        IconButton(
+            onClick = {
+                if (isRecording) {
+                    onStopRecording()
+                    isRecording = false
+                } else {
+                    onStartRecording()
+                    isRecording = true
+                }
+            },
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                imageVector = if (isRecording) Icons.Default.Stop else Icons.Default.Mic,
+                contentDescription = if (isRecording) "Stop recording" else "Start recording",
+                tint = if (isRecording) Color.Red else colorScheme.primary
+            )
+
+        }
+
+        val context = LocalContext.current
+//        if (context.isDebuggable()) {
+//            IconButton(
+//                onClick = {
+//                    val activity = context as? android.app.Activity
+//                    if (activity is MainActivity) {
+//                        activity.testVoiceOnEmulator()
+//                    } else {
+//                        Log.e("MessageInput", "Context is not MainActivity")
+//                    }
+//                },
+//                modifier = Modifier.size(32.dp)
+//            ) {
+//                Icon(
+//                    imageVector = Icons.Default.PlayArrow,
+//                    contentDescription = "Test voice",
+//                    tint = Color.Green
+//                )
+//            }
+//        }
+
+        if (isRecording) {
+            Text(
+                text = "● Говорите...",
+                color = Color.Red,
+                modifier = Modifier
+                    .padding(horizontal = 8.dp)
+                    .align(Alignment.CenterVertically)
+            )
+        }
+
         // Text input with placeholder
         Box(
             modifier = Modifier.weight(1f)
@@ -202,7 +261,7 @@ fun MessageInput(
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontFamily = FontFamily.Monospace
                     ),
-                    color = colorScheme.onSurface.copy(alpha = 0.5f), // Muted grey
+                    color = colorScheme.onSurface.copy(alpha = 0.5f),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -414,4 +473,8 @@ fun MentionSuggestionItem(
             fontSize = 10.sp
         )
     }
+}
+
+fun Context.isDebuggable(): Boolean {
+    return (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 }
