@@ -8,6 +8,7 @@ import com.bitchat.android.protocol.BitchatPacket
  */
 data class RoutedPacket(
     val packet: BitchatPacket,
-    val peerID: String? = null,           // Who sent it (parsed from packet.senderID)
-    val relayAddress: String? = null      // Address it came from (for avoiding loopback)
+    val peerID: String? = null,         // Who sent it (parsed from packet.senderID)
+    val relayAddress: String? = null,   // Address it came from (for avoiding loopback)
+    var ttl: Int = 30                   //  новое поле, по умолчанию 30 хопов
 )

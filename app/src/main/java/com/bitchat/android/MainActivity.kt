@@ -233,7 +233,7 @@ class MainActivity : ComponentActivity() {
             val buf = ByteArray(bufferSize)
             while (isRecording) {
                 val read = try {
-                    recorder?.read(buf, 0, buf.size) ?: 0
+                    recorder?.read(buf, 0, 80) ?: 0
                 } catch (e: Exception) {
                     Log.e("VoiceDebug", "read() failed: ${e.message}")
                     0
@@ -243,12 +243,13 @@ class MainActivity : ComponentActivity() {
                     val frame = VoiceFrame(seq = voiceSeq++, data = chunk)
                     val packet = BitchatPacket(
                         type = MessageType.VOICE.value,
-                        ttl = 2u,
+                        ttl = 3u,
                         senderID = meshService.myPeerID,
                         payload = frame.toBytes()
                     )
                     try {
                         meshService.sendVoicePacket(packet)
+                        Log.d("VoiceTest", ">>> MANUAL VOICE SEND <<<")
                     } catch (e: Exception) {
                         Log.e("VoiceSend", "Ошибка отправки: ${e.message}")
                     }

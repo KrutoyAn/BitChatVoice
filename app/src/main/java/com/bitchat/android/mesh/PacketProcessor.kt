@@ -15,7 +15,7 @@ import kotlinx.coroutines.channels.actor
  * Prevents race condition where multiple threads process packets
  * from the same peer simultaneously, causing session management conflicts.
  */
-class PacketProcessor(private val myPeerID: String) {
+class   PacketProcessor(private val myPeerID: String) {
     
     companion object {
         private const val TAG = "PacketProcessor"
@@ -23,7 +23,9 @@ class PacketProcessor(private val myPeerID: String) {
     
     // Delegate for callbacks
     var delegate: PacketProcessorDelegate? = null
-    
+    // Храним ID пакетов, чтобы не ретранслировать повторно
+    private val seenPackets = LinkedHashSet<String>()
+
     // Helper function to format peer ID with nickname for logging
     private fun formatPeerForLog(peerID: String): String {
         val nickname = delegate?.getPeerNickname(peerID)
@@ -70,16 +72,39 @@ class PacketProcessor(private val myPeerID: String) {
      * SURGICAL FIX: Route to per-peer actor for serialized processing
      */
     fun processPacket(routed: RoutedPacket) {
+
         Log.d(TAG, "processPacket ${routed.packet.type}")
         val peerID = routed.peerID
+        // Формируем уникальный ключ пакета сами (peerID + type + payload.hashCode)
+        val packetKey = "${routed.peerID}:${routed.packet.type}:${routed.packet.payload?.hashCode()}"
 
         if (peerID == null) {
             Log.w(TAG, "Received packet with no peer ID, skipping")
             return
         }
 
+        // проверка на дубликат
+        if (seenPackets.contains(packetKey)) {
+            Log.d(TAG, "⏩ Пропускаем дубликат пакета $packetKey")
+            return
+        }
+        seenPackets.add(packetKey)
+        if (seenPackets.size > 5000) { // ограничиваем память
+            val iterator = seenPackets.iterator()
+            repeat(1000) { if (iterator.hasNext()) iterator.remove() }
+        }
+        // тримим старые записи, чтобы не раздувать память
+        if (seenPackets.size > 5000) {
+            val iterator = seenPackets.iterator()
+            repeat(1000) { if (iterator.hasNext()) iterator.remove() }
+        }
+        // проверка TTL
+        if (routed.ttl <= 0) {
+            Log.d(TAG, " TTL истёк для пакета $packetKey")
+            return
+        }
+        routed.ttl -= 1 // уменьшаем на каждом хопе
 
-        
         // Get or create actor for this peer
         val actor = actors.getOrPut(peerID) { getOrCreateActorForPeer(peerID) }
         
@@ -160,20 +185,39 @@ class PacketProcessor(private val myPeerID: String) {
             delegate?.updatePeerLastSeen(peerID)
             
             // CENTRALIZED RELAY LOGIC: Handle relay decisions for all packets not addressed to us
-            packetRelayManager.handlePacketRelay(routed)
+            //Это нужно, чтобы все узлы не пересылали пакет одновременно, создавая радиошум.
+            processorScope.launch {
+                val jitter = (10..150).random().toLong() // задержка 10–150 мс
+                delay(jitter)
+                packetRelayManager.handlePacketRelay(routed)
+            }
         }
     }
 
     private suspend fun handleVoice(routed: RoutedPacket) {
+        if (routed.ttl < MeshDebugConfig.voiceTtl) {
+            Log.d("VoiceRadio", "Drop voice relay, ttl=${routed.ttl}")
+            return
+        }
         val peerID = routed.peerID ?: "unknown"
         val packet = routed.packet
 
+        if (MeshDebugConfig.enabled) {
+            // Debug: проигрываем только когда ttl < threshold
+            if (routed.ttl < MeshDebugConfig.playbackThreshold) {
+                Log.d("MeshDebug", "🎧 Playing packet (ttl=${routed.ttl}) at threshold=${MeshDebugConfig.playbackThreshold}")
+            } else {
+                Log.d("MeshDebug", "⏭ Skipping playback (ttl=${routed.ttl}), waiting for hops")
+                return
+            }
+        }
+
+        // 🔊 Всегда отдаем пакет в ChatViewModel
         Log.d("VoiceRadio", "Processing voice packet from ${formatPeerForLog(peerID)}: ${packet.payload.size} bytes")
-
         (delegate as? com.bitchat.android.ui.ChatViewModel)?.didReceiveVoicePacket(packet)
-
-        Log.d("VoiceRadio", "Voice packet processed from ${formatPeerForLog(peerID)}")
+        Log.d("VoiceRadio", "Voice packet processed from ${formatPeerForLog(peerID)} ttl=${routed.ttl}")
     }
+
     /**
      * Handle Noise handshake message - SIMPLIFIED iOS-compatible version
      */
@@ -282,6 +326,8 @@ class PacketProcessor(private val myPeerID: String) {
         processorScope.cancel()
         
         Log.d(TAG, "PacketProcessor shutdown complete")
+
+        seenPackets.clear()
     }
 }
 

@@ -21,8 +21,7 @@ class VoiceRecorder(
     private val channel = AudioFormat.CHANNEL_IN_MONO
     private val format = AudioFormat.ENCODING_PCM_16BIT
 
-    // 20ms кадр: 8000 * 0.02 = 160 сэмплов (по 2 байта = 320 байт PCM)
-    private val frameSamples = 160
+    private val frameSamples = 40
     private val framePcmBytes = frameSamples * 2
 
     fun start(scope: CoroutineScope) {

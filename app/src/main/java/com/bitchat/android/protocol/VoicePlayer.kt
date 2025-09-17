@@ -3,6 +3,7 @@ package com.bitchat.android.audio
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.util.Log
 import kotlinx.coroutines.*
 import java.util.concurrent.ConcurrentSkipListMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -20,6 +21,7 @@ class VoicePlayer {
     private val sampleRate = 8000
 
     fun start(coroutineScope: CoroutineScope) {
+        Log.d("VoicePlayer","start() called")
         if (started.getAndSet(true)) return
         ensureTrack()
         nextSeq = 0
@@ -36,6 +38,17 @@ class VoicePlayer {
             }
         }
     }
+    fun start() = start(this.scope)
+
+    /**
+     * Просто декодирует и сразу пишет в AudioTrack.
+     * Используйте, если порядковый номер уже не важен.
+     */
+    fun play(muLawData: ByteArray) {
+        if (!started.get()) return
+        val pcm = MuLaw.decodeMuLawToPcm16le(muLawData)
+        track?.write(pcm, 0, pcm.size)
+    }
 
     fun stop() {
         started.set(false)
@@ -50,7 +63,7 @@ class VoicePlayer {
     fun enqueue(seq: Int, muLawData: ByteArray) {
         if (!started.get()) return
         // защищаемся от переполнений очереди
-        if (buffer.size > 200) { // примернно4 сек при 20мс
+        if (buffer.size > 5) { // примернно4 сек при 20мс
             // дропаем всё до текущего и начинаем с этого seq
             buffer.clear()
             nextSeq = seq

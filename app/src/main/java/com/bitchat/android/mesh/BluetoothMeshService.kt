@@ -363,7 +363,7 @@ class BluetoothMeshService(private val context: Context) {
         connectionManager.delegate = object : BluetoothConnectionManagerDelegate {
             override fun onPacketReceived(packet: BitchatPacket, peerID: String, device: android.bluetooth.BluetoothDevice?) {
                 if (packet.type == MessageType.VOICE.value) {
-                    Log.d("VoiceRadio", "RX: пришёл VOICE пакет от $peerID, payload=${packet.payload.size}")
+                    Log.d("VoiceRadio", "RX: пришёл VOICE пакет от $peerID, payload=${packet.payload.size}, ttl=${packet.ttl}, firstBytes=${packet.payload.take(8).joinToString(",")}")
                     (delegate as? ChatViewModel)?.didReceiveVoicePacket(packet)
                     return
                 }
@@ -572,7 +572,7 @@ class BluetoothMeshService(private val context: Context) {
                     timestamp = System.currentTimeMillis().toULong(),
                     payload = encrypted,
                     signature = null,
-                    ttl = 7u // Same TTL as iOS messageTTL
+                    ttl = 7u
                 )
                 
                 connectionManager.broadcastPacket(RoutedPacket(packet))

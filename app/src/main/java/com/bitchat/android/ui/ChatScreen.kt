@@ -4,6 +4,8 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.livedata.observeAsState
@@ -15,7 +17,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bitchat.android.MainActivity
+import com.bitchat.android.ui.debug.MeshDebugScreen
 
 /**
  * Main ChatScreen - REFACTORED to use component-based architecture
@@ -84,10 +88,12 @@ fun ChatScreen(viewModel: ChatViewModel) {
         else -> messages
     }
 
+    val showMeshDebug by viewModel.showMeshDebug.observeAsState(false)
+
     // Use WindowInsets to handle keyboard properly
     Box(modifier = Modifier.fillMaxSize()) {
         val headerHeight = 42.dp
-        
+
         // Main content area that responds to keyboard/window insets
         Column(
             modifier = Modifier
@@ -220,6 +226,18 @@ fun ChatScreen(viewModel: ChatViewModel) {
         showAppInfo = showAppInfo,
         onAppInfoDismiss = { viewModel.hideAppInfo() }
     )
+
+    if (showMeshDebug) {
+        AlertDialog(
+            onDismissRequest = { viewModel.hideMeshDebug() },
+            text = { MeshDebugScreen() },
+            confirmButton = {
+                TextButton(onClick = { viewModel.hideMeshDebug() }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -257,7 +275,7 @@ private fun ChatInputSection(
 
                 HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.2f))
             }
-            
+
             // Mention suggestions box
             if (showMentionSuggestions && mentionSuggestions.isNotEmpty()) {
                 MentionSuggestionsBox(
@@ -327,6 +345,12 @@ private fun ChatFloatingHeader(
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = Color.Transparent
             )
+            ,
+            actions = {
+                IconButton(onClick = { viewModel.showMeshDebug() }) {
+                    Icon(Icons.Filled.BugReport, contentDescription = "Mesh Debug")
+                }
+            }
         )
     }
 

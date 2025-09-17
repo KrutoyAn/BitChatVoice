@@ -152,7 +152,7 @@ class MessageHandler(private val myPeerID: String) {
                 timestamp = System.currentTimeMillis().toULong(),
                 payload = encryptedPayload,
                 signature = null,
-                ttl = 7u // Same TTL as iOS messageTTL
+                ttl = 7u
             )
             
             delegate?.sendPacket(packet)
@@ -271,7 +271,7 @@ class MessageHandler(private val myPeerID: String) {
                     timestamp = System.currentTimeMillis().toULong(),
                     payload = response,
                     signature = null,
-                    ttl = 7u // Same TTL as iOS
+                    ttl = 7u
                 )
                 
                 delegate?.sendPacket(responsePacket)

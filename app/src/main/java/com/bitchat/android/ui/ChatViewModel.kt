@@ -4,15 +4,18 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
+import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import com.bitchat.android.audio.VoicePlayer
 import com.bitchat.android.audio.VoiceRecorder
 import com.bitchat.android.mesh.BluetoothMeshDelegate
 import com.bitchat.android.mesh.BluetoothMeshService
+import com.bitchat.android.mesh.MeshDebugConfig
 import com.bitchat.android.model.BitchatMessage
 import com.bitchat.android.protocol.BitchatPacket
 import com.bitchat.android.protocol.MessageType
 import com.bitchat.android.protocol.VoiceFrame
+import com.bitchat.android.util.VoiceJitterBuffer
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import java.util.*
@@ -102,6 +105,8 @@ class ChatViewModel(
     private var voiceSeq = 0
     private var voiceRecipientId: ByteArray? = null
 
+    private val jitterBuffer by lazy { VoiceJitterBuffer(voicePlayer, viewModelScope) }
+
     private fun hexStringToByteArray8(hexString: String): ByteArray {
         val result = ByteArray(8) { 0 }
         var temp = hexString
@@ -114,6 +119,12 @@ class ChatViewModel(
         }
         return result
     }
+
+    private val _showMeshDebug = MutableLiveData(false)
+    val showMeshDebug: LiveData<Boolean> = _showMeshDebug
+
+    fun showMeshDebug() { _showMeshDebug.value = true }
+    fun hideMeshDebug() { _showMeshDebug.value = false }
 
     fun startVoiceTx(recipientPeerIdHex: String?) {
         voiceRecipientId = recipientPeerIdHex?.let { hexStringToByteArray8(it) }
@@ -129,9 +140,11 @@ class ChatViewModel(
                     timestamp = System.currentTimeMillis().toULong(),
                     payload = frame.toBytes(),
                     signature = null,
-                    ttl = 127u
+                    ttl = 3u
                 )
+                Log.d("VoiceRadio", "TX VOICE seq=${frame.seq} payloadSize=${frame.data.size} ttl=${packet.ttl} recipient=${recipientPeerIdHex ?: "broadcast"}")
                 meshService.sendVoicePacket(packet)
+
             }
         }
 
@@ -147,13 +160,29 @@ class ChatViewModel(
         stopVoiceRx()
     }
 
-    fun startVoiceRx() { voicePlayer.start(viewModelScope) }
-    fun stopVoiceRx() { voicePlayer.stop() }
+    fun startVoiceRx() {
+        voicePlayer.start(viewModelScope)
+    }
+
+    fun stopVoiceRx() {
+        jitterBuffer.stop()
+        voicePlayer.stop()
+    }
 
     fun didReceiveVoicePacket(packet: BitchatPacket) {
-        val frame = VoiceFrame.fromBytes(packet.payload)
-        voicePlayer.enqueue(frame.seq, frame.data)
+        try {
+            val frame = VoiceFrame.fromBytes(packet.payload)
+
+            Log.d("VoiceRadio", "didReceiveVoicePacket: seq=${frame.seq}, dataSize=${frame.data.size}, ttl=${packet.ttl}")
+
+            // Кладём в буфер вместо прямого вызова
+            jitterBuffer.addPacket(frame.seq, frame.data)
+
+        } catch (e: Exception) {
+            Log.e("VoiceRadio", "Ошибка в didReceiveVoicePacket: ${e.message}")
+        }
     }
+
 
     private fun loadAndInitialize() {
         // Load nickname
